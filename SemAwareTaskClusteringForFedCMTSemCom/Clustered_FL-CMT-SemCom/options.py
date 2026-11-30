@@ -92,10 +92,10 @@ def args_parser():
                               'Passing the flag applies normalization and not passing it does not')
 
 
-    parser.add_argument('--downlink', action='store_true', help='Controls if noise is to be\n'
-                        ' applied in the channel from clients to Global Server')
-    parser.add_argument('--uplink', action='store_true', help='Controls if noise is to be applied\n'
+    parser.add_argument('--downlink', action='store_true', help='Controls if noise is to be applied\n'
                         'in the channel from Global Server to clients')
+    parser.add_argument('--uplink', action='store_true', help='Controls if noise is to be\n'
+                        ' applied in the channel from clients to Global Server')
 
     parser.add_argument('--sigma_agg', type=float, default=None,
                         help='Noise standard deviation of the AWGN channel between between clients and GS')

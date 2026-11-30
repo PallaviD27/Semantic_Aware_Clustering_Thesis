@@ -1,4 +1,10 @@
+import numpy as np
+import math
 
+from RA_Common import (MIN_BITS,
+                       MAX_BITS,
+                       BITS_PER_FEATURE_VECTOR,
+                       bits_at)
 
 def classical_fixed_time_waterfill(gains, ch):
     """CHANNEL-ONLY BASELINE (not proposed method): fixed equal T, classical WF.
@@ -14,7 +20,7 @@ def classical_fixed_time_waterfill(gains, ch):
     gamma, B = ch.gamma, ch.bandwidth_hz
     def energy_at_bits(bits):
         bits = np.asarray(bits, dtype=float)
-        exponent = 128 * bits * math.log(2) / (B * t)
+        exponent = BITS_PER_FEATURE_VECTOR * bits * math.log(2) / (B * t)
         if float(np.max(exponent)) > 700:
             return np.full(n, np.inf)
         return t / gamma * np.expm1(exponent)
@@ -39,7 +45,7 @@ def classical_fixed_time_waterfill(gains, ch):
             else:
                 upper = mid
         continuous_E = at_level(upper)
-    continuous_bits = t * B / 128 * np.log2(1 + gamma * continuous_E / t)
+    continuous_bits = t * B / BITS_PER_FEATURE_VECTOR * np.log2(1 + gamma * continuous_E / t)
     bits = np.clip(np.floor(continuous_bits + 1e-8), MIN_BITS, MAX_BITS).astype(int)
     # Rate-only integer recovery, NOT DG-based and NOT grid search.
     while True:

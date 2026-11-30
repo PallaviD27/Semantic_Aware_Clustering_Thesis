@@ -36,7 +36,7 @@ def _quantizer_step(bits, upper_bound, lower_bound=0.0):
 #
 #     return indices
 
-def quantize_features(x, bits=8, upper_bound=4.0, lower_bound=0.0):
+def quantize_features(x, bits=4, upper_bound=4.0, lower_bound=0.0):
     """Transmitter: convert signed features into nonnegative indices."""
     step = _quantizer_step(bits, upper_bound, lower_bound)
 
@@ -75,7 +75,7 @@ def quantize_features(x, bits=8, upper_bound=4.0, lower_bound=0.0):
 
 def dequantize_features(
     received_indices,
-    bits=8,
+    bits=4,
     upper_bound=4.0,
     *,
     lower_bound=0.0,
@@ -101,7 +101,7 @@ def dequantize_features(
 
     return x_reconstructed
 
-def index_to_bits(x_quantized, bits=8):
+def index_to_bits(x_quantized, bits=4):
     """Converts quantized indices to bits."""
     if type(bits) is not int or not 1 <= bits <= 16:
         raise ValueError("bits must be an integer between 1 and 16.")
@@ -119,7 +119,7 @@ def index_to_bits(x_quantized, bits=8):
     return bit_rep
 
 
-def bits_to_index(bits_received, bits=8):
+def bits_to_index(bits_received, bits=4):
     """Converts bits into indices."""
     if type(bits) is not int or not 1 <= bits <= 16:
         raise ValueError("bits must be an integer between 1 and 16.")

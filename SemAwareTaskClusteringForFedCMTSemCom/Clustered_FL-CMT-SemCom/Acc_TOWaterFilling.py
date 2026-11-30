@@ -1,5 +1,15 @@
+import json
+import math
+from pathlib import Path
 
+import torch
+import pandas as pd
 
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
+
+@torch.inference_mode()
 def accuracy_evaluation(allocation_df, run_dir, mode, repeats, seed):
     import sys
     sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -29,6 +39,7 @@ def accuracy_evaluation(allocation_df, run_dir, mode, repeats, seed):
         features, labels = saved["features"].float(), saved["labels"].long()
         head = TaskHead(input_dim=features.shape[1], output_dim=int(ckpt["num_classes"]))
         head.load_state_dict(ckpt["head_state_dict"]); head.eval()
+        head.requires_grad_(False)
         for _, row in client_rows.iterrows():
             bits = int(row["bits"])
             method = "ideal" if mode == "ideal" else "bpsk"
@@ -61,7 +72,7 @@ def accuracy_evaluation(allocation_df, run_dir, mode, repeats, seed):
                                 correct += int((pred==target).sum())
                     denom = len(labels) * (1 if selection == "ideal" else repeats)
                     cache[key] = 100.0 * correct / denom
-                results.append({"scheme":row["scheme"], "reference_snr_db":float(row["reference_snr_db"]),
+                results.append({**row.to_dict(), "scheme":row["scheme"], "reference_snr_db":float(row["reference_snr_db"]),
                     "client_id":int(cid),"mode":selection,"bits":bits,
                     "accuracy_pct":cache[key],"test_images":len(labels),
                     "noise_repeats":repeats if selection=="bpsk" else 1,
@@ -70,26 +81,146 @@ def accuracy_evaluation(allocation_df, run_dir, mode, repeats, seed):
 
 
 def accuracy_plots(adf, out_dir):
+    """Plot supplied evaluations, not new resource-budget experiments.
+
+    Resource plots use allocated energy/power/time. Points follow reference-SNR
+    order; resources need not increase along the curve. System accuracy is an
+    unweighted client mean; system resources are sums of client allocations.
+    For sequential transmissions, summed power is NOT average system power.
+    Optional budget/sweep columns keep distinct experiments on separate curves.
+    """
+    import warnings
+    import numpy as np
+
     if adf.empty:
         return
-    for mode, group in adf.groupby("mode"):
-        for cid, clients in group.groupby("client_id"):
-            fig,ax=plt.subplots(figsize=(7,4.6))
-            for scheme, sub in clients.groupby("scheme"):
-                sub=sub.sort_values("reference_snr_db")
-                ax.plot(sub.reference_snr_db,sub.accuracy_pct,"o-",label=scheme)
-            ax.set(xlabel="Reference SNR (dB)",ylabel="Test accuracy (%)",ylim=(0,101),
-                   title=f"Client {cid} accuracy ({mode})")
-            ax.grid(alpha=0.3);ax.legend();fig.tight_layout()
-            fig.savefig(out_dir/f"client_{cid}_accuracy_{mode}_vs_snr.png",dpi=180)
+    out_dir = Path(out_dir)
+    out_dir.mkdir(parents=True, exist_ok=True)
+    data = adf.copy()
+    if "client_reference_snr_db" not in data.columns:
+        raise ValueError(
+            "Client reference SNR is missing from allocation data."
+        )
+    aliases = {
+        "energy_j": ("energy_j", "allocated_energy_j", "E_j"),
+        "time_s": ("time_s", "communication_time_s", "allocated_time_s", "T_c_s", "tc_s"),
+        "power_w": ("power_w", "allocated_power_w"),
+    }
+    for target, choices in aliases.items():
+        if target not in data:
+            source = next((c for c in choices if c in data), None)
+            if source:
+                data[target] = data[source]
+    if "energy_j" not in data and {"power_w", "time_s"} <= set(data):
+        data["energy_j"] = data.power_w * data.time_s
+    if "time_s" not in data and {"energy_j", "power_w"} <= set(data):
+        data["time_s"] = data.energy_j / data.power_w.replace(0, np.nan)
+    if "power_w" not in data and {"energy_j", "time_s"} <= set(data):
+        data["power_w"] = data.energy_j / data.time_s.replace(0, np.nan)
+    specs = [
+        ("reference_snr_db", "snr", "Reference SNR (dB)"),
+        ("energy_j", "energy", "Allocated energy (J)"),
+        ("power_w", "power", "Allocated transmit power (W)"),
+        ("time_s", "time", "Allocated communication time (s)"),
+        ("dg", "dg", "Discriminant gain")
+    ]
+    for column, _, _ in specs:
+        if column not in data:
+            warnings.warn(f"Cannot plot {column}: missing from accuracy results. "
+                          "Supply allocation columns energy_j, power_w and time_s.")
+    # Retain any explicitly identified sweep/budget dimensions during averaging.
+    context = [c for c in ("sweep_id", "energy_budget_j", "total_energy_j",
+               "time_budget_s", "total_time_s", "power_budget_w") if c in data]
+    curve_keys = ["scheme"] + context
+    point_keys = curve_keys + ["reference_snr_db"]
+    duplicate_keys = ["mode", "client_id"] + point_keys
+    if data.duplicated(duplicate_keys).any():
+        raise ValueError("Ambiguous repeated evaluation points. Add a unique sweep_id "
+                         "or aggregate repeated evaluations before plotting.")
+
+    def tex_escape(value):
+        replacements = {"\\": r"\textbackslash{}", "_": r"\_", "%": r"\%",
+                        "&": r"\&", "#": r"\#", "$": r"\$", "{": r"\{",
+                        "}": r"\}", "~": r"\textasciitilde{}", "^": r"\textasciicircum{}"}
+        return "".join(replacements.get(c, c) for c in str(value))
+
+    def draw(frame, folder, prefix, title, ylabel, system=False):
+        folder.mkdir(parents=True, exist_ok=True)
+        for original_column, suffix, xlabel in specs:
+            column = original_column
+
+            if suffix == "snr" and not system:
+                column = "client_reference_snr_db"
+                xlabel = "Client reference SNR (dB)"
+            if column not in frame:
+                continue
+            if system and suffix != "snr":
+                xlabel = {
+                    "energy": "Total allocated energy (J)",
+                    "time": "Sum of allocated communication times (s)",
+                    "power": "Sum of allocated client powers (W)",
+                    "dg": "Mean system discriminant gain"
+                }[suffix]
+            fig, ax = plt.subplots(figsize=(7, 4.6))
+            lines = [r"\begin{tikzpicture}", r"\begin{axis}[",
+                     r"width=0.95\linewidth,height=6.5cm,",
+                     "xlabel={" + tex_escape(xlabel) + "},",
+                     "ylabel={" + tex_escape(ylabel) + "},",
+                     "title={" + tex_escape(title) + "},",
+                     r"ymin=0,ymax=101,grid=major,legend style={font=\scriptsize},",
+                     r"legend pos=outer north east]"]
+            count = 0
+            for keys, sub in frame.groupby(curve_keys, dropna=False, sort=True):
+                if not isinstance(keys, tuple):
+                    keys = (keys,)
+                label = str(keys[0]) + "".join(
+                    f", {k}={v}" for k, v in zip(context, keys[1:]))
+                sub = sub.sort_values("reference_snr_db")
+                valid = np.isfinite(sub[column]) & np.isfinite(sub.accuracy_pct)
+                sub = sub.loc[valid]
+                if sub.empty:
+                    continue
+                ax.plot(sub[column], sub.accuracy_pct, "o-", label=label)
+                coords = " ".join(f"({x:.12g},{y:.12g})" for x, y in
+                                  zip(sub[column], sub.accuracy_pct))
+                lines += [r"\addplot+[mark=*] coordinates {" + coords + "};",
+                          r"\addlegendentry{" + tex_escape(label) + "}"]
+                count += 1
+            if count:
+                ax.set(xlabel=xlabel, ylabel=ylabel, ylim=(0, 101), title=title)
+                ax.grid(alpha=0.3)
+                ax.legend(fontsize=8)
+                fig.tight_layout()
+                stem = folder / f"{prefix}_vs_{suffix}"
+                fig.savefig(stem.with_suffix(".png"), dpi=180)
+                fig.savefig(stem.with_suffix(".pdf"))
+                lines += [r"\end{axis}", r"\end{tikzpicture}"]
+                stem.with_suffix(".tex").write_text("\n".join(lines) + "\n", encoding="utf8")
             plt.close(fig)
-        mean=group.groupby(["scheme","reference_snr_db"],as_index=False)["accuracy_pct"].mean()
-        fig,ax=plt.subplots(figsize=(7,4.6))
-        for scheme, sub in mean.groupby("scheme"):
-            sub=sub.sort_values("reference_snr_db")
-            ax.plot(sub.reference_snr_db,sub.accuracy_pct,"o-",label=scheme)
-        ax.set(xlabel="Reference SNR (dB)",ylabel="Mean client accuracy (%)",ylim=(0,101),
-               title=f"Mean system accuracy ({mode})")
-        ax.grid(alpha=0.3);ax.legend();fig.tight_layout()
-        fig.savefig(out_dir/f"comparison_mean_accuracy_{mode}_vs_snr.png",dpi=180)
-        plt.close(fig)
+
+    data.to_csv(out_dir / "accuracy_plot_data.csv", index=False)
+    for mode, group in data.groupby("mode"):
+        for cid, client in group.groupby("client_id"):
+            draw(client, out_dir / f"Client{cid}", f"client_{cid}_accuracy_{mode}",
+                 f"Client {cid} accuracy ({mode})", "Test accuracy (%)")
+        expected_clients = set(group.client_id.unique())
+        for _, point in group.groupby(point_keys, dropna=False):
+            if set(point.client_id) != expected_clients:
+                raise ValueError("Cannot average an incomplete client set at a sweep point.")
+        aggregations = {
+            "accuracy_pct": "mean",
+        }
+
+        if "dg" in group.columns:
+            aggregations["dg"] = "mean"
+
+        aggregations.update({
+            c: "sum"
+            for c in ("energy_j", "power_w", "time_s")
+            if c in group.columns
+        })
+        mean = group.groupby(point_keys, as_index=False, dropna=False).agg(aggregations)
+        mean.to_csv(out_dir / f"mean_accuracy_{mode}_plot_data.csv", index=False)
+        prefix = "comparison_mean_accuracy" if data.scheme.nunique() > 1 else "mean_accuracy"
+        draw(mean, out_dir, f"{prefix}_{mode}", f"Mean client accuracy ({mode})",
+             "Mean client accuracy (%)", system=True)

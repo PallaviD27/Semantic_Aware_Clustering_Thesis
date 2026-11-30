@@ -21,7 +21,7 @@ from pathlib import Path
 def log_quantization_stats(
     path, x, x_quantized, *,
     client_id, global_round, epoch, batch_idx,
-    bits=8,lower_bound=-4.0, upper_bound=4.0,
+    bits=4,lower_bound=-4.0, upper_bound=4.0,
 ):
     """x is the feature tensor immediately before quantization."""
     x = x.detach().float()
@@ -361,9 +361,9 @@ class LocalUpdate(object):
 
 # --------------------------------Then quantizing----------------------------------
                 #x_quantized, indices = quantize_features(x, bits=8, upper_bound=4.0, use_ste=True)
-                indices = quantize_features(x, bits=8,lower_bound=-4.0,upper_bound=4)
+                indices = quantize_features(x, bits=4,lower_bound=-4.0,upper_bound=4)
                 # Reconstruction only for logs
-                x_quantized = dequantize_features(indices, bits=8,lower_bound=-4.0,upper_bound=4,dtype=x.dtype)
+                x_quantized = dequantize_features(indices, bits=4,lower_bound=-4.0,upper_bound=4,dtype=x.dtype)
                 log_quantization_stats(
                     self.args.quant_stats_path,
                     x,
@@ -372,11 +372,11 @@ class LocalUpdate(object):
                     global_round=global_round,
                     epoch=epoch,
                     batch_idx=batch_idx,
-                    bits=8,
+                    bits=4,
                     upper_bound=4.0,
                 )
 # ---------------------Then converting quantized indices to Binary-----------------
-                x_bin = index_to_bits(indices, bits=8)
+                x_bin = index_to_bits(indices, bits=4)
 
 # ---------------------Then converting binary to BPSK symbols--------------------
                 x_sym = modulation(x_bin)
@@ -448,9 +448,9 @@ class LocalUpdate(object):
 # ---------------------Demodulation after channel-----------------
                 bits_received = demodulation(x_hat)
 # ----------------------- Bits to index conversion------------------
-                received_indices = bits_to_index(bits_received, bits=8)
+                received_indices = bits_to_index(bits_received, bits=4)
 # ----------------------Dequantize for reconstruction-------------------
-                y_reconstructed = dequantize_features(received_indices, bits=8,lower_bound=-4.0, upper_bound=4, dtype=x.dtype,
+                y_reconstructed = dequantize_features(received_indices, bits=4,lower_bound=-4.0, upper_bound=4, dtype=x.dtype,
                                                       ste_reference=x)
 
 #-------------------------------------Diagnostics------------------------------------
@@ -611,7 +611,7 @@ class LocalUpdate(object):
                     x = rms_power_normalize_signal(x)  # Normalization of latent vector to unit power
 # ----------------------------------------------------------------------------------------
 # --------------------------------------Quantization-------------------------------------
-                indices = quantize_features(x, bits=8,lower_bound=-4.0, upper_bound=4.0)
+                indices = quantize_features(x, bits=4,lower_bound=-4.0, upper_bound=4.0)
 # -----------------------------------------------------------------------------------------
 # ------------------------Converting index to bits-----------------------------------------
                 x_bin = index_to_bits(indices)
@@ -647,9 +647,9 @@ class LocalUpdate(object):
                 bits_received = demodulation(x_hat)
 # ------------------------------------------------------------------------------------
 # ------------------------------Convert bits to indices---------------------------------
-                received_indices = bits_to_index(bits_received, bits=8)
+                received_indices = bits_to_index(bits_received, bits=4)
 # ----------------------Dequantize for reconstruction-------------------
-                y_reconstructed = dequantize_features(received_indices, bits=8,lower_bound=-4.0, upper_bound=4, dtype=x.dtype)
+                y_reconstructed = dequantize_features(received_indices, bits=4,lower_bound=-4.0, upper_bound=4, dtype=x.dtype)
 
                 # if self.args.signal_normalize:
                 #
@@ -812,7 +812,7 @@ def test_inference_multitask(
 
 # ----------------------------------------------------------------------------------------
 # --------------------------------------Quantization-------------------------------------
-                indices = quantize_features(x, bits=8,lower_bound=-4.0,upper_bound=4.0)
+                indices = quantize_features(x, bits=4,lower_bound=-4.0,upper_bound=4.0)
 # -----------------------------------------------------------------------------------------
 # ------------------------Converting index to bits-----------------------------------------
                 x_bin = index_to_bits(indices)
@@ -850,9 +850,9 @@ def test_inference_multitask(
                 bits_received = demodulation(x_hat)
 # ------------------------------------------------------------------------------------
 # ------------------------------Convert bits to indices---------------------------------
-                received_indices = bits_to_index(bits_received, bits=8)
+                received_indices = bits_to_index(bits_received, bits=4)
 # ----------------------Dequantize for reconstruction------------------------------
-                y_reconstructed = dequantize_features(received_indices, bits=8,lower_bound=-4.0, upper_bound=4, dtype=x.dtype)
+                y_reconstructed = dequantize_features(received_indices, bits=4,lower_bound=-4.0, upper_bound=4, dtype=x.dtype)
 
                 # if args.signal_normalize:
                 #     x_hat = awgn_channel_normalize(x_quantized, sigma_signal=args.sigma_signal,snr_db_signal=args.snr_db_signal)
