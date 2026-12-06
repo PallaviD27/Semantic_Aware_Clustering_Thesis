@@ -41,8 +41,14 @@ def args_parser():
     parser.add_argument('--max_pool', type=str, default='True',
                         help="Whether use max pooling rather than \
                              strided convolutions")
-    parser.add_argument('--latent_dim', type=int, default=64,
-                        help='Latent Space dimension for AutoEncoder')
+    parser.add_argument('--latent_dim', type=int, default=128,
+                        help='Number of feature values the encoder sends per image '
+                             '(128 reproduces the earlier runs)')
+    parser.add_argument('--train_snr_db', type=float, default=0.0,
+                        help='Received SNR of the feature link during FL training and '
+                             'FL testing. 0 dB reproduces all earlier runs (about 16%% bit errors)')
+    parser.add_argument('--no_sampling', action='store_true',
+                        help='Send the encoder mean mu instead of a random sample')
 
     # Other Arguments
     parser.add_argument('--dataset',type=str, default='EuroSAT', choices=['mnist','BENet','EuroSAT'],

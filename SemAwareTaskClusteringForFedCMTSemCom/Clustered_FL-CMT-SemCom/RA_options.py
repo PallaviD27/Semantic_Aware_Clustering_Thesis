@@ -11,7 +11,7 @@ def args_parser():
     parser.add_argument("--reference-power-w", type=float, default=1,
                         help="Reference power for gamma = 10^((SNR+offset)/10)/Pref")
     parser.add_argument("--bandwidth-hz", type=float, default=1e6)
-    parser.add_argument("--baseline-client-time-s", type=float, default=0.001024)
+    parser.add_argument("--baseline-client-time-s", type=float, default=0.000128)
     parser.add_argument("--time-budget-s", type=float, default=None)
     parser.add_argument("--energy-budget-j", type=float, default=None,
                         help="Fixed for ALL SNR points; overrides budget-factor")
@@ -19,7 +19,7 @@ def args_parser():
                         help="If no explicit budget, scale 8-bit reference ENERGY ONCE at anchor SNR")
     parser.add_argument("--budget-anchor-snr-db", type=float, default=0.0,
                         help="SNR used ONLY to calculate the fixed energy budget")
-    parser.add_argument("--initial-bits", type=int, default=4)
+    parser.add_argument("--initial-bits", type=int, default=1)
     parser.add_argument("--local-jumps", type=int, default=2)
     parser.add_argument("--max-iterations", type=int, default=100)
     parser.add_argument("--solver", default="CLARABEL")
@@ -43,4 +43,11 @@ def args_parser():
         action="store_true",
         help="Recalculate DG even if the saved table exists."
     )
+    parser.add_argument("--gain-table", type=Path, default=None,
+                        help="CSV with client_id,bits,gain used as the RA objective, e.g. "
+                             "ObjectiveComparison/table_bhatt.csv. Relative paths are inside run_dir. "
+                             "Default: RA_WaterFilling/discriminant_gain_wa_table.csv"
+                        )
+    parser.add_argument("--out-subdir", type=str, default=None, help="Write all RA/accuracy outputs under run_dir/<out-subdir>, "
+                             "so runs with different gain tables do not overwrite each other")
     return parser.parse_args()

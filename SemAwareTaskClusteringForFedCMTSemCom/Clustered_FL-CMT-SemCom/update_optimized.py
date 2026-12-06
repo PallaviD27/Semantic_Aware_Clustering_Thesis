@@ -143,7 +143,8 @@ def collect_class_features(
             # x = encoder(images.to(device))
             # Reparameterization
             mu, ln_var = encoder(images.to(device))
-            x = reparameterize(mu, ln_var)
+            # x = reparameterize(mu, ln_var)
+            x = sample_latent(args, mu, ln_var)
 
             raw_feature_batches.append(x.detach().cpu())
             mu_batches.append(mu.detach().cpu())
@@ -192,6 +193,17 @@ def reparameterize(mu, ln_var):
     std = torch.exp(0.5 * ln_var)
     eps = torch.randn_like(std)
     return mu + std * eps
+
+def sample_latent(args, mu, ln_var):
+    """Random sample (default, as in earlier runs) or the mean with --no_sampling."""
+    if getattr(args, "no_sampling", False):
+        return mu
+    return reparameterize(mu, ln_var)
+
+
+def feature_tx_power(args, h, sigma_rx):
+    """Transmit power giving received SNR = train_snr_db (0 dB by default)."""
+    return sigma_rx ** 2 / h ** 2 * 10 ** (getattr(args, "train_snr_db", 0.0) / 10)
 
 # Local training on each client; each client train privately
 class LocalUpdate(object):
@@ -396,7 +408,8 @@ class LocalUpdate(object):
 
                 # With Reparameterization
                 mu, ln_var = self.encoder(images)
-                x = reparameterize(mu, ln_var)
+                # x = reparameterize(mu, ln_var)
+                x = sample_latent(self.args, mu, ln_var)
 
 # -----------Inspecting features for quantization ------------
                 if global_round == 1 and epoch == 0 and batch_idx == 0:
@@ -455,7 +468,8 @@ class LocalUpdate(object):
                     raise ValueError("Set --sigma_signal to a positive value.")
 
                 # Target SNR = 0 dB = 1 in linear units.
-                tx_power = sigma_rx ** 2 / h ** 2
+                # tx_power = sigma_rx ** 2 / h ** 2
+                tx_power = feature_tx_power(self.args, h, sigma_rx)
 
                 x_hat, y = los_symbol_channel(
                     x_sym,
@@ -671,7 +685,8 @@ class LocalUpdate(object):
                 # x = self.encoder(images)
                 # Reparameterization
                 mu, ln_var = self.encoder(images)
-                x = reparameterize(mu, ln_var)
+                # x = reparameterize(mu, ln_var)
+                x = sample_latent(self.args, mu, ln_var)
 # --------------------------------------Normalization-------------------------------------
                 if batch_idx == 0:
                     power_before = x.pow(2).mean(dim=1).mean().item()
@@ -703,7 +718,8 @@ class LocalUpdate(object):
                     raise ValueError("Set --sigma_signal to a positive value.")
 
                 # Target SNR = 0 dB = 1 in linear units.
-                tx_power = sigma_rx ** 2 / h ** 2
+                # tx_power = sigma_rx ** 2 / h ** 2
+                tx_power = feature_tx_power(self.args, h, sigma_rx)
 
                 x_hat, y = los_symbol_channel(
                     x_sym,
@@ -881,7 +897,8 @@ def test_inference_multitask(
                 # x = encoder(images)
                 # Reparameterization
                 mu, ln_var = encoder(images)
-                x = reparameterize(mu, ln_var)
+                # x = reparameterize(mu, ln_var)
+                x = sample_latent(args, mu, ln_var)
                 # Avoid per-test-batch CPU synchronization and printing.
                 if args.signal_normalize:
                     x = rms_power_normalize_signal(x)  # Normalization of latent vector to unit power
@@ -913,7 +930,8 @@ def test_inference_multitask(
                     raise ValueError("Set --sigma_signal to a positive value.")
 
                 # Target SNR = 0 dB = 1 in linear units.
-                tx_power = sigma_rx ** 2 / h ** 2
+                # tx_power = sigma_rx ** 2 / h ** 2
+                tx_power = feature_tx_power(args, h, sigma_rx)
 
                 x_hat, y = los_symbol_channel(
                     x_sym,

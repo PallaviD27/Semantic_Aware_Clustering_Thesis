@@ -9,6 +9,23 @@ import matplotlib
 matplotlib.use("Agg")
 import matplotlib.pyplot as plt
 
+# Display names and line styles used in every plot (CSV columns keep the raw names).
+SCHEME_LABELS = {
+    "DG_SCA": "Proposed (task-oriented WF)",
+    "Classical_fixed_time_WF": "Classical WF (fixed time)",
+    "Equal_bits_P4": "Equal bits",
+    "P1_global_benchmark": "Exhaustive benchmark",
+    "Equal_energy_variable_time": "Equal energy",
+}
+SCHEME_STYLES = {
+    # The benchmark is dashed with hollow markers so the proposed curve stays visible under it.
+    "P1_global_benchmark": dict(linestyle="--", marker="s", markerfacecolor="none", markersize=8),
+}
+
+
+def scheme_label(name):
+    return SCHEME_LABELS.get(name, name)
+
 @torch.inference_mode()
 def accuracy_evaluation(allocation_df, run_dir, mode, repeats, seed):
     import sys
@@ -122,7 +139,7 @@ def accuracy_plots(adf, out_dir):
         ("energy_j", "energy", "Allocated energy (J)"),
         ("power_w", "power", "Allocated transmit power (W)"),
         ("time_s", "time", "Allocated communication time (s)"),
-        ("dg", "dg", "Discriminant gain")
+        ("dg", "dg", "RA objective G_k(b_k)")
     ]
     for column, _, _ in specs:
         if column not in data:
@@ -144,6 +161,9 @@ def accuracy_plots(adf, out_dir):
                         "}": r"\}", "~": r"\textasciitilde{}", "^": r"\textasciicircum{}"}
         return "".join(replacements.get(c, c) for c in str(value))
 
+    # Put a budget/sweep value in the legend only if it differs between curves.
+    varying = [c for c in context if data[c].nunique(dropna=False) > 1]
+
     def draw(frame, folder, prefix, title, ylabel, system=False):
         folder.mkdir(parents=True, exist_ok=True)
         for original_column, suffix, xlabel in specs:
@@ -159,35 +179,47 @@ def accuracy_plots(adf, out_dir):
                     "energy": "Total allocated energy (J)",
                     "time": "Sum of allocated communication times (s)",
                     "power": "Sum of allocated client powers (W)",
-                    "dg": "Mean system discriminant gain"
+                    "dg": "Mean RA objective over clients"
                 }[suffix]
             fig, ax = plt.subplots(figsize=(7, 4.6))
+            # Zoom the y-axis to the data (rounded to 5%), instead of a fixed 0-101%.
+            acc = frame["accuracy_pct"].dropna()
+            y_lo = max(0.0, 5 * math.floor((acc.min() - 2) / 5))
+            y_hi = min(101.0, 5 * math.ceil((acc.max() + 2) / 5))
             lines = [r"\begin{tikzpicture}", r"\begin{axis}[",
                      r"width=0.95\linewidth,height=6.5cm,",
                      "xlabel={" + tex_escape(xlabel) + "},",
                      "ylabel={" + tex_escape(ylabel) + "},",
                      "title={" + tex_escape(title) + "},",
-                     r"ymin=0,ymax=101,grid=major,legend style={font=\scriptsize},",
+                     "ymin=%g,ymax=%g," % (y_lo, y_hi) + r"grid=major,legend style={font=\scriptsize},",
                      r"legend pos=outer north east]"]
             count = 0
             for keys, sub in frame.groupby(curve_keys, dropna=False, sort=True):
                 if not isinstance(keys, tuple):
                     keys = (keys,)
-                label = str(keys[0]) + "".join(
-                    f", {k}={v}" for k, v in zip(context, keys[1:]))
-                sub = sub.sort_values("reference_snr_db")
+                label = scheme_label(keys[0]) + "".join(
+                    f", {k}={v}" for k, v in zip(context, keys[1:]) if k in varying)
+                # Only the SNR axis is ordered along the sweep, so only it gets lines.
+                # Energy/power/time/objective are not monotone in SNR: markers only.
+                connect = suffix == "snr"
+                sub = sub.sort_values("reference_snr_db" if connect else column)
                 valid = np.isfinite(sub[column]) & np.isfinite(sub.accuracy_pct)
                 sub = sub.loc[valid]
                 if sub.empty:
                     continue
-                ax.plot(sub[column], sub.accuracy_pct, "o-", label=label)
+                style = dict(marker="o")
+                style.update(SCHEME_STYLES.get(keys[0], {}))
+                if not connect:
+                    style["linestyle"] = "none"
+                ax.plot(sub[column], sub.accuracy_pct, label=label, **style)
                 coords = " ".join(f"({x:.12g},{y:.12g})" for x, y in
                                   zip(sub[column], sub.accuracy_pct))
-                lines += [r"\addplot+[mark=*] coordinates {" + coords + "};",
+                opts = "mark=*" if connect else "only marks, mark=*"
+                lines += [r"\addplot+[" + opts + "] coordinates {" + coords + "};",
                           r"\addlegendentry{" + tex_escape(label) + "}"]
                 count += 1
             if count:
-                ax.set(xlabel=xlabel, ylabel=ylabel, ylim=(0, 101), title=title)
+                ax.set(xlabel=xlabel, ylabel=ylabel, ylim=(y_lo, y_hi), title=title)
                 ax.grid(alpha=0.3)
                 ax.legend(fontsize=8)
                 fig.tight_layout()

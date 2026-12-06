@@ -9,8 +9,10 @@ from scipy.optimize import brentq
 from scipy.special import lambertw
 
 
-BITS_PER_FEATURE_VECTOR = 128
-MIN_BITS = 4
+# BITS_PER_FEATURE_VECTOR = 128 # Was
+BITS_PER_FEATURE_VECTOR = 16
+# MIN_BITS = 4 # Was
+MIN_BITS = 1
 MAX_BITS = 16
 
 

@@ -64,7 +64,10 @@ class SharedEncoder(nn.Module):
 
         # Choosing the latent feature size produced by encoder as 64
         # Task head will receive this
-        self.output_dim = 128
+        # Channels after the last convolution (fixed by the architecture).
+        self.feature_channels = 128
+        # Number of values sent per image. 128 reproduces earlier runs.
+        self.output_dim = int(getattr(args, "latent_dim", 128)) if args is not None else 128
         encoder_norm = getattr(args, "encoder_norm", "none")
         if encoder_norm not in {"none", "group"}:
             raise ValueError("encoder_norm must be none or group.")
@@ -102,8 +105,8 @@ class SharedEncoder(nn.Module):
 
         self.global_pool =nn.AdaptiveAvgPool2d((1,1))
         # For Reparameterization
-        self.mu_head = nn.Linear(self.output_dim, self.output_dim)
-        self.logvar_head = nn.Linear(self.output_dim, self.output_dim)
+        self.mu_head = nn.Linear(self.feature_channels, self.output_dim)
+        self.logvar_head = nn.Linear(self.feature_channels, self.output_dim)
         # Output [batch_size, 128, 1,1]
 
         self.has_printed_shape = False

@@ -1,4 +1,3 @@
-
 from __future__ import annotations
 from RA_options import args_parser
 
@@ -36,6 +35,7 @@ from RA_Common import (MAX_BITS,
 from Acc_TOWaterFilling import (accuracy_plots,
                                 accuracy_evaluation,
                                 )
+from Acc_TOWaterFilling import SCHEME_LABELS, SCHEME_STYLES, scheme_label
 from RA_Classical import classical_fixed_time_waterfill
 from RA_GlobalBenchmark import exact_benchmark
 from RA_EqualBits import equal_bits_baseline
@@ -69,7 +69,7 @@ def make_plots(df, out_dir):
                 client = client.sort_values("reference_snr_db")
                 ax.plot(client.reference_snr_db, client[field], "o-", label=f"Client {cid}")
             ax.set(xlabel="Reference SNR (dB)", ylabel=ylabel,
-                   title=f"{scheme}: {ylabel} versus reference SNR")
+                   title=f"{scheme_label(scheme)}: {ylabel} versus reference SNR")
             ax.grid(alpha=0.3); ax.legend(); fig.tight_layout()
             fig.savefig(out_dir / f"{safe}_{field}_vs_snr.png", dpi=180)
             plt.close(fig)
@@ -85,17 +85,19 @@ def make_dg_comparison_plot(df, out_dir):
             .sort_index()
         )
 
+        style = dict(marker="o")
+        style.update(SCHEME_STYLES.get(scheme, {}))
         ax.plot(
             curve.index,
             curve.values,
-            "o-",
-            label=scheme,
+            label=scheme_label(scheme),
+            **style,
         )
 
     ax.set(
         xlabel="Reference SNR (dB)",
-        ylabel="Mean system DG",
-        title="DG across allocation schemes",
+        ylabel="Mean RA objective over clients",
+        title="RA objective across allocation schemes",
     )
 
     ax.grid(alpha=0.3)
@@ -121,6 +123,29 @@ def make_dg_comparison_plot(df, out_dir):
 # ============================================================
 
 
+def gain_table_path(args):
+    """Objective table read by the RA (default: the original DG table)."""
+    if args.gain_table is None:
+        return args.run_dir / "RA_WaterFilling" / "discriminant_gain_wa_table.csv"
+    path = Path(args.gain_table)
+    return path if path.is_absolute() else args.run_dir / path
+
+
+def output_root(args):
+    """Folder that holds all RA and accuracy outputs of this sweep."""
+    return args.run_dir / args.out_subdir if args.out_subdir else args.run_dir
+
+
+def check_feature_dimension(args):
+    """Stop early if BITS_PER_FEATURE_VECTOR does not match the saved features."""
+    path = args.run_dir / "test_features_client_0.pt"
+    if path.exists():
+        d = int(torch.load(path, map_location="cpu", weights_only=True)["features"].shape[1])
+        if d != BITS_PER_FEATURE_VECTOR:
+            raise ValueError(f"Saved features have {d} values per image, but "
+                             f"BITS_PER_FEATURE_VECTOR = {BITS_PER_FEATURE_VECTOR} in RA_Common.py")
+
+
 def make_client_comparison_plots(df, comparison_dir):
     """
     Create separate resource-allocation plots for each client.
@@ -140,8 +165,8 @@ def make_client_comparison_plots(df, comparison_dir):
     output_dir.mkdir(parents=True, exist_ok=True)
 
     schemes = {
-        "DG_SCA": "DG-SCA",
-        "Classical_fixed_time_WF": "Conventional WF",
+        "DG_SCA": SCHEME_LABELS["DG_SCA"],
+        "Classical_fixed_time_WF": SCHEME_LABELS["Classical_fixed_time_WF"],
     }
 
     metrics = {
@@ -150,7 +175,7 @@ def make_client_comparison_plots(df, comparison_dir):
         "time_s": ("Communication time (ms)", "time", 1000.0),
         "energy_j": ("Transmission energy (mJ)", "energy", 1000.0),
         "actual_snr_db": ("Achieved SNR (dB)", "achieved_snr", 1.0),
-        "dg": ("Discriminant gain", "dg", 1.0),
+        "dg": ("RA objective G_k(b_k)", "dg", 1.0),
     }
 
     if "client_reference_snr_db" not in df.columns:
@@ -269,7 +294,10 @@ def run_resource_allocation(args):
 
     if not args.reference_snrs_db or not all(np.isfinite(args.reference_snrs_db)):
         raise ValueError("Specify finite reference SNR points")
-    gains = load_gain_table(args.run_dir / "RA_WaterFilling" / "discriminant_gain_wa_table.csv")
+    check_feature_dimension(args)
+    table_path = gain_table_path(args)
+    print(f"Objective table: {table_path}")
+    gains = load_gain_table(table_path)
     n = gains.shape[0]
     offsets = (np.zeros(n) if args.snr_offsets_db is None
                else np.array(args.snr_offsets_db, dtype=float))
@@ -292,8 +320,9 @@ def run_resource_allocation(args):
     if not np.isfinite(budget) or budget <= 0:
         raise ValueError("Total energy budget must be finite and positive")
 
-    out_dir = args.run_dir / "RA_WaterFilling"
-    comparison_dir = args.run_dir / "RA_Comparisons"
+    root = output_root(args)
+    out_dir = root / "RA_WaterFilling"
+    comparison_dir = root / "RA_Comparisons"
     comparison_dir.mkdir(parents=True, exist_ok=True)
     out_dir.mkdir(parents=True, exist_ok=True)
     # Invalidate the previous manifest before starting a new RA sweep.
@@ -399,7 +428,7 @@ def run_resource_allocation(args):
             if scheme_df.empty:
                 continue
 
-            scheme_dir = args.run_dir / folder_name
+            scheme_dir = root / folder_name
             scheme_dir.mkdir(parents=True, exist_ok=True)
 
             # Save only this scheme's allocations.
@@ -463,17 +492,18 @@ def run_resource_allocation(args):
             fig.tight_layout(); fig.savefig(out_dir / "sca_kkt_marginal_spread.png",dpi=180)
             plt.close(fig)
     pd.DataFrame(summary).to_csv(
-        args.run_dir / "RA_Comparisons" / "summary_snr_sweep.csv",
+        comparison_dir / "summary_snr_sweep.csv",
         index=False
     )
     with (
-            args.run_dir / "RA_Comparisons" / "sweep_report.json"
+            comparison_dir / "sweep_report.json"
     ).open("w", encoding="utf-8") as file:
 
         json.dump(
             {
                 "configuration": vars(args) | {
-                    "run_dir": str(args.run_dir)
+                    "run_dir": str(args.run_dir),
+                    "gain_table": str(table_path),
                 },
                 "fixed_energy_budget_j": budget,
                 "fixed_time_budget_s": total_time,
@@ -482,7 +512,7 @@ def run_resource_allocation(args):
             file,
             indent=2,
         )
-    print(f"\nSaved results to {args.run_dir.resolve()}")
+    print(f"\nSaved results to {root.resolve()}")
     print("Accuracy experiments are separate: ideal Shannon capacity is NOT a BER model.")
 
 # ============================================================
@@ -497,7 +527,8 @@ def run_accuracy_evaluation(args):
             "Select --accuracy-mode ideal, bpsk, or both."
         )
 
-    comparison_dir = args.run_dir / "RA_Comparisons"
+    root = output_root(args)
+    comparison_dir = root / "RA_Comparisons"
 
     manifest_path = (
         comparison_dir / "allocation_manifest.json"
@@ -528,7 +559,7 @@ def run_accuracy_evaluation(args):
     for scheme in manifest["schemes"]:
 
         scheme_dir = (
-            args.run_dir / scheme_folders[scheme]
+            root / scheme_folders[scheme]
         )
 
         allocation_path = (
@@ -577,7 +608,7 @@ def run_accuracy_evaluation(args):
     for scheme in manifest["schemes"]:
 
         scheme_dir = (
-            args.run_dir / scheme_folders[scheme]
+            root / scheme_folders[scheme]
         )
 
         scheme_accuracy = accuracy_df[
@@ -612,7 +643,7 @@ def run_accuracy_evaluation(args):
 
     print(
         "Accuracy evaluation completed. "
-        f"Results saved under {args.run_dir}"
+        f"Results saved under {root}"
     )
 
 # ============================================================
@@ -624,11 +655,7 @@ def main():
 
     args = args_parser()
 
-    dg_path = (
-        args.run_dir
-        / "RA_WaterFilling"
-        / "discriminant_gain_wa_table.csv"
-    )
+    dg_path = gain_table_path(args)
 
     # --------------------------------------------------------
     # STAGE 1: DISCRIMINANT GAIN
@@ -636,7 +663,9 @@ def main():
 
     if args.stage in ("dg", "all"):
 
-        if (
+        if args.gain_table is not None and args.stage == "all":
+            print("\nUsing --gain-table; skipping the original DG stage.")
+        elif (
             args.stage == "dg"
             or args.recompute_dg
             or not dg_path.exists()
@@ -655,8 +684,8 @@ def main():
 
         if not dg_path.exists():
             raise FileNotFoundError(
-                "DG table not found. "
-                "Run --stage dg first."
+                f"Objective table not found: {dg_path}. "
+                "Run --stage dg first, or check --gain-table."
             )
 
         print("\nRunning resource allocation...")

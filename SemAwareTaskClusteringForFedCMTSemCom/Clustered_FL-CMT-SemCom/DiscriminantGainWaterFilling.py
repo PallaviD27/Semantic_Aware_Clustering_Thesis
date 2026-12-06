@@ -18,8 +18,8 @@ def save_dg_tikz(df, output_path):
         r"    height=8cm,",
         r"    xlabel={Quantization bits $b_k$},",
         r"    ylabel={Average pairwise DG $G_k$},",
-        r"    xmin=4, xmax=16,",
-        r"    xtick={4,5,6,7,8,9,10,11,12,13,14,15,16},",
+        r"    xmin=1, xmax=16,",
+        r"    xtick={1,2,3,4,5,6,7,8,9,10,11,12,13,14,15,16},",
         r"    grid=major,",
         r"    legend pos=north west,",
         r"    mark size=1.5pt,",
@@ -103,7 +103,7 @@ def calculate_discriminant_gain(run_dir):
         #     for loop for bits yet to be implemented
         #     for bits in [4,6,8,16]:
         #     for bits in range(3,17): # Was run when training was done for 8 bits
-            for bits in range(4, 17):
+            for bits in range(1, 17):
                 indices = quantize_features(quantizer_input, bits=bits, upper_bound=4.0,lower_bound=-4.0)
                 dequantized_features = dequantize_features(indices, bits=bits, upper_bound=4.0,lower_bound=-4.0).double()
 
@@ -192,7 +192,7 @@ def calculate_discriminant_gain(run_dir):
         client_gains[client_id] = {}
         # for bits in [4,6,8,16]:
         # for bits in range(3,17): # was used when training was with 8 bits
-        for bits in range(4, 17):
+        for bits in range(1, 17):
             pairwise_gains = []
             for class_1,class_2 in combinations(class_stats, 2):
                 stats_1 = class_stats[class_1]["by_bits"][bits]
@@ -271,7 +271,7 @@ def calculate_discriminant_gain(run_dir):
     plt.xlabel("Quantization Bits ($b_k$)", fontsize=11)
     plt.ylabel("Average Pairwise Discriminant Gain ($G_k$)", fontsize=11)
     # plt.xticks([4, 6, 8, 16])
-    plt.xticks(range(4,17))
+    plt.xticks(range(1,17))
     plt.grid(True, linestyle="--", alpha=0.6)
     plt.legend()
     plt.tight_layout()
